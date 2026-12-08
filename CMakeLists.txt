@@ -7,6 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_subdirectory(dependencies/minifb)
 add_executable(3D_renderer src/3D_renderer.cpp)
 
+target_compile_options(3D_renderer PRIVATE -O3 -march=native --fast-math)
 
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 target_link_libraries(3D_renderer PRIVATE minifb)
