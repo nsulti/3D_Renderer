@@ -69,6 +69,26 @@ cmake --build build
 
 ---
 
+### 🔧 Playing around
+
+> Generally, SceneObject:: methods are close to each other. To create your own stuff on the scene, do as followed:
+
+  ```cpp
+  scene.push_back(SceneObject::...)
+  ```
+
+> Where ... can be:
+
+  ```cpp
+  CreateBox(name, width, height, length, color); // color anywhere is optional, passed as hex: 0x...
+  CreateCube(name, size, color); // a particular case of box where all edges are equal
+  CreateSphere(name, radius, color);
+  ParseOBJ(name, filepath, scale, color); // scale here means how big the object will be, if it appears too
+                                          // small or too big. a hack? perhaps.
+  ```
+
+---
+
 ### 🌋 Future Roadmap
 
 ✅ Integration of a software **Z-Buffer** (Depth Buffer) to handle complex overlapping geometry or multi-object interactions.
@@ -87,7 +107,24 @@ This project is licensed under the **GNU GPLv3** — free to fork, hack, break, 
 
 > *Note from the author:* Suffer my genius code! Designed to be deeply analyzed by anyone wishing to build their own custom shapes or fall down the rabbit hole of 3D computer graphics algorithms. 📐✨
 
-### ⚡ Performance (for those who stayed)
+### ⚡ Performance
+
+Still one core only!
+
+Arch Linux (i5-12450H)
+
+GIF HERE.
+
+On normal objects peaks at ~40-50%, on custom objects may be bigger. Distancing using minus key lessens that strain.
+
+Windows 11 (Ryzen 5 5000U)
+
+GIF HERE.
+
+Stats here.
+
+<details>
+<summary>### 👴 Old performance (for those who stayed)</summary>
 
 Только 1 ядро! / One core only!
 
@@ -95,6 +132,7 @@ Arch Linux (i5-12450H)
 <img width="1920" height="1080" alt="output" src="https://github.com/user-attachments/assets/edc7a0a6-331b-4a41-a447-a0a2033276f8" />
 (Max: ~16% CPU)
 
-Windows (Ryzen 5 5000U) (GIF heavily compresses the quality; it's actually much smoother, trust.)
+Windows 11 (Ryzen 5 5000U) (GIF heavily compresses the quality; it's actually much smoother, trust.)
 <img width="960" height="541" alt="win11_output" src="https://github.com/user-attachments/assets/0c481ad6-947d-43ba-a4db-1b9436607b53" />
 (Max ~5% CPU)
+</details>
