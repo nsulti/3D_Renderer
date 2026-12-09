@@ -1,4 +1,4 @@
-# 3D Software Render Engine (Pure C++ / MiniFB)
+# 3D Software Render Engine (Pure C++ & OOP / MiniFB)
 
 A high-performance, single-threaded 3D Software Graphics Engine built from scratch in pure C++17, bypassing modern graphics APIs like OpenGL, Vulkan, or DirectX.
 
@@ -124,7 +124,7 @@ GIF HERE.
 Stats here.
 
 <details>
-<summary>### 👴 Old performance (for those who stayed)</summary>
+<summary> 👴 Old performance (for those who stayed)</summary>
 
 Только 1 ядро! / One core only!
 
