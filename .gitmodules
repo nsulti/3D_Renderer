@@ -1,3 +1,9 @@
 [submodule "dependencies/minifb"]
 	path = dependencies/minifb
 	url = https://github.com/emoon/minifb.git
+[submodule "dependencies/imgui"]
+	path = dependencies/imgui
+	url = https://github.com/ocornut/imgui
+[submodule "dependencies/imgui_sw"]
+	path = dependencies/imgui_sw
+	url = https://github.com/emilk/imgui_software_renderer
