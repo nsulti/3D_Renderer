@@ -2,9 +2,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <locale>
 #include <memory>
+#include <sstream>
 #include <vector>
 
 // важные константы
@@ -24,7 +26,7 @@ float light_power = 1.0f;
 
 int dot_wireframe_color = 0x000000;
 int dot_horizon_color = 0xCFCFCF;
-int shadow_color = 0xFFC228;
+int shadow_color = 0xFFFFFF;
 int background_color = 0xFFFFFF;
 int bulb_color = 0xFFE297;
 int floor_shadow_color = 0x505050;
@@ -375,8 +377,93 @@ public:
       // Calculate normals.
       unitSphere->computeNormals();
     }
-
     return SceneObject(name, unitSphere, {radius, radius, radius}, color);
+  }
+  static SceneObject ParseOBJ(const std::string &name,
+                              const std::string &filepath, float scale = 1.0f,
+                              int color = 0xFFFFFF) {
+
+    auto mesh = std::make_shared<Mesh>();
+    std::ifstream file(filepath);
+    if (!file.is_open()) {
+      std::cerr << "Failed to open OBJ: " << filepath << ".\n";
+      return SceneObject(name, mesh, {scale, scale, scale}, color);
+    }
+
+    std::string line;
+    while (std::getline(file, line)) {
+      if (line.empty() || line[0] == '#')
+        continue;
+
+      std::istringstream iss(line);
+      std::string prefix;
+      iss >> prefix;
+      if (prefix == "v") {
+        float x, y, z;
+        if (iss >> x >> y >> z) {
+          mesh->vertices.push_back(Vector3D{x, y, z});
+        }
+      } else if (prefix == "f") {
+        std::vector<int> faceIndices;
+        std::string token;
+
+        while (iss >> token) {
+          size_t SlashPos = token.find('/');
+          std::string vStr = (SlashPos == std::string::npos)
+                                 ? token
+                                 : token.substr(0, SlashPos);
+
+          if (vStr.empty())
+            continue;
+
+          int idx = std::stoi(vStr);
+
+          if (idx < 0) {
+            idx = static_cast<int>(mesh->vertices.size()) + idx;
+          } else {
+            idx -= 1;
+          }
+          faceIndices.push_back(idx);
+        }
+
+        for (size_t i = 1; i + 1 < faceIndices.size(); i++) {
+          mesh->faces.push_back(
+              Triangle{faceIndices[0], faceIndices[i], faceIndices[i + 1]});
+        }
+      }
+    }
+
+    // центрируем модель по 0,0,0
+
+    if (!mesh->vertices.empty()) {
+      float minX = mesh->vertices[0].x, maxX = minX;
+      float minY = mesh->vertices[0].y, maxY = minY;
+      float minZ = mesh->vertices[0].z, maxZ = minZ;
+
+      for (const auto &v : mesh->vertices) {
+        minX = std::min(minX, v.x);
+        maxX = std::max(maxX, v.x);
+        minY = std::min(minY, v.y);
+        maxY = std::max(maxY, v.y);
+        minZ = std::min(minZ, v.z);
+        maxZ = std::max(maxZ, v.z);
+      }
+
+      float maxExtent = std::max({maxX - minX, maxY - minY, maxZ - minZ});
+      float normScale = (maxExtent > 1e-6f) ? (1.0f / maxExtent) : 1.0f;
+
+      float centerX = (minX + maxX) * 0.5f;
+      float centerZ = (minZ + maxZ) * 0.5f;
+      for (auto &v : mesh->vertices) {
+        v.x = (v.x - centerX) * normScale;
+        v.y = (v.y - minY) * normScale;
+        v.z = (v.z - centerZ) * normScale;
+      }
+    }
+
+    mesh->computeNormals();
+    mesh->computeEdges();
+    return SceneObject(name, mesh, {scale, scale, scale}, color);
   }
 };
 
@@ -638,7 +725,7 @@ Matrix_4x4 getLightViewProj(const Vector3D &lightPos, float halfExtent) {
                   -dir.x,  -dir.y,  -dir.z,  dir.cosine(lightPos),
                   0,       0,       0,       1};
 
-  float n = 0.1f, f = 100.0f;
+  float n = 0.1f, f = 40.0f;
 
   Matrix_4x4 proj{1.0f / halfExtent,
                   0,
@@ -650,8 +737,8 @@ Matrix_4x4 getLightViewProj(const Vector3D &lightPos, float halfExtent) {
                   0,
                   0,
                   0,
-                  -1.0f,
-                  0,
+                  -1.0f / (f - n),
+                  -n / (f - n),
                   0,
                   0,
                   0,
@@ -907,43 +994,36 @@ void fill_triangle(const Vector3D *d1, const Vector3D *d2, const Vector3D *d3,
           float shadow_x = wx - 0.5f;
           float shadow_y = wy - 0.5f;
 
-          int base_x = (int)std::floor(shadow_x);
-          int base_y = (int)std::floor(shadow_y);
+          int center_x = (int)std::floor(shadow_x + 0.5f);
+          int center_y = (int)std::floor(shadow_y + 0.5f);
 
-          float fx = shadow_x - base_x;
-          float fy = shadow_y - base_y;
-
-          if (base_x >= 0 && base_y >= 0 && base_x + 1 < SHADOW_MAP_SIZE &&
-              base_y + 1 < SHADOW_MAP_SIZE && wz > 0.0f) {
+          if (center_x >= 1 && center_y >= 1 &&
+              center_x + 1 < SHADOW_MAP_SIZE &&
+              center_y + 1 < SHADOW_MAP_SIZE && wz > 0.0f) {
 
             float ndotl = std::clamp(cur_ndotl / current_inv_w, 0.0f, 1.0f);
 
-            const float bias = (shadowBias >= 0.0f)
-                                   ? shadowBias
-                                   : std::max(0.01f, 0.04f * (1.0f - ndotl));
-
+            const float bias =
+                (shadowBias >= 0.0f)
+                    ? shadowBias
+                    : std::clamp(0.0005f + 0.003f * (1.0f - ndotl), 0.0005f,
+                                 0.0035f);
             float shadow = 0.0f;
 
-            for (int dy = 0; dy < 2; dy++) {
-              for (int dx = 0; dx < 2; dx++) {
-
-                int px = base_x + dx;
-                int py = base_y + dy;
+            for (int dy = -1; dy <= 1; dy++) {
+              for (int dx = -1; dx <= 1; dx++) {
+                int px = center_x + dx;
+                int py = center_y + dy;
 
                 float stored = shadow_map[py * SHADOW_MAP_SIZE + px];
 
-                float weight_x = dx ? fx : (1.0f - fx);
-                float weight_y = dy ? fy : (1.0f - fy);
-
-                float weight = weight_x * weight_y;
-
-                if (wz - bias > stored) {
-                  shadow += weight;
+                if (wz > stored + bias) {
+                  shadow += 1.0f / 9.0f;
                 }
               }
             }
 
-            shadow_factor = 1.0f - 0.45f * shadow;
+            shadow_factor = 1.0f - 0.35f * shadow;
           }
         }
 
@@ -1034,19 +1114,15 @@ int main() {
 
   auto floor_grid = createGrid(12, 1.0f);
   std::vector<SceneObject> scene;
-  scene.push_back(
-      SceneObject::CreateBox("Pillar of dih", 0.8f, 3.5f, 0.8f, shadow_color)
-          .setPosition({0.0f, 0.0f, 0.0f}));
 
   scene.push_back(
       SceneObject::CreateSphere("Sun", 0.35f, bulb_color).setLight(true));
-  scene.push_back(SceneObject::CreateSphere("Ball", 0.8f, shadow_color)
-                      .setPosition({0.5f, 0.5f, 0.0f}));
-  scene.push_back(SceneObject::CreateSphere("Ball2", 0.8f, shadow_color)
-                      .setPosition({-0.5f, 0.5f, 0.0f}));
-  scene.push_back(SceneObject::CreateSphere("Tip", 0.57f, shadow_color)
-                      .setPosition({0.0f, 3.5f, 0.0f}));
-
+  scene.push_back(
+      SceneObject::ParseOBJ("epic",
+                            "/home/nsulti/Downloads/pusheen_holding_cookie/"
+                            "pusheen_holding_cookie.obj",
+                            5.0f, shadow_color)
+          .setPosition({0.0f, 0.0f, 0.0f}));
   std::vector<Vector3D> screen_verts;
   std::vector<Vector3D> world_verts;
   std::vector<Vector3D> shadow_screen_verts;
@@ -1073,10 +1149,6 @@ int main() {
     if (ctx.shadowMapDirty) {
       std::fill(shadow_map.begin(), shadow_map.end(), 1.0e9f);
 
-      Vector3D lightDir = (Vector3D{0, 0, 0} - lightPos).normalize();
-      float texelWorld = (2.0f * LIGHT_HALF_EXTENT) / SHADOW_MAP_SIZE;
-      Vector3D sOffset = lightDir * (texelWorld * 0.5f);
-
       for (const auto &obj : scene) {
         if (obj.getIsLight())
           continue;
@@ -1087,11 +1159,9 @@ int main() {
         for (size_t i = 0; i < mesh.faces.size(); i++) {
           const Triangle &tri = mesh.faces[i];
 
-          Vector3D offset = sOffset;
-
-          Vector3D v1 = lightVP * ((model * mesh.vertices[tri.v1]) + offset);
-          Vector3D v2 = lightVP * ((model * mesh.vertices[tri.v2]) + offset);
-          Vector3D v3 = lightVP * ((model * mesh.vertices[tri.v3]) + offset);
+          Vector3D v1 = lightVP * (model * mesh.vertices[tri.v1]);
+          Vector3D v2 = lightVP * (model * mesh.vertices[tri.v2]);
+          Vector3D v3 = lightVP * (model * mesh.vertices[tri.v3]);
 
           if (v1.inv_w <= 0.0f || v1.inv_w > 1.5f)
             continue;
@@ -1193,11 +1263,30 @@ int main() {
         float faceNdotL =
             std::clamp(worldFaceNormal.cosine(toLight), 0.0f, 1.0f);
 
-        float faceShadowBias = std::max(0.01f, 0.04f * (1.0f - faceNdotL));
+        const Vector3D &la = screen_verts[tri.v1];
+        const Vector3D &lb = screen_verts[tri.v2];
+        const Vector3D &lc = screen_verts[tri.v3];
+        const float lightArea = (lb.lsx - la.lsx) * (lc.lsy - la.lsy) -
+                                (lb.lsy - la.lsy) * (lc.lsx - la.lsx);
+
+        float lightSlope = 0.0f;
+        if (std::abs(lightArea) > 1e-6f) {
+          const float dzdx = ((lb.lsz - la.lsz) * (lc.lsy - la.lsy) -
+                              (lc.lsz - la.lsz) * (lb.lsy - la.lsy)) /
+                             lightArea;
+          const float dzdy = ((lb.lsx - la.lsx) * (lc.lsz - la.lsz) -
+                              (lc.lsx - la.lsx) * (lb.lsz - la.lsz)) /
+                             lightArea;
+          lightSlope = std::abs(dzdx) + std::abs(dzdy);
+        }
+
+        float faceShadowBias = std::clamp(0.0005f + 1.5f * lightSlope +
+                                              0.001f * (1.0f - faceNdotL),
+                                          0.0005f, 0.02f);
 
         fill_triangle(&screen_verts[tri.v1], &screen_verts[tri.v2],
                       &screen_verts[tri.v3], pixel_buffer, z_buffer, objColor,
-                      false, faceShadowBias);
+                      !obj.getIsLight(), faceShadowBias);
       }
       for (const auto &edge : mesh.edges) {
         draw_line_3d(world_verts[edge.v1], world_verts[edge.v2], viewProjection,
