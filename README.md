@@ -86,6 +86,11 @@ cmake --build build
   ParseOBJ(name, filepath, scale, color); // scale here means how big the object will be, if it appears too
                                           // small or too big. a hack? perhaps.
   ```
+> Finally:
+  ```cpp
+  SceneObject::(...).setPosition({x, y, z}); // to change positions in space if you wish to move them around
+  // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ and this big thingy goes into scene.push_back()
+  ```
 
 ---
 
