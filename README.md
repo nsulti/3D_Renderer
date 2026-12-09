@@ -25,7 +25,7 @@ The rendering pipeline processes vectors mathematically in a strict linear seque
 
 🤔 **W-Clipping Mitigation**: Implements an implicit division block checking against zero/identity coordinates (`invW = 1 / w_out`) to guarantee seamless projection matrix calculation.
 
-⚡ **Performance**: Highly optimized memory usage and cache locality. Runs entirely on **a single CPU core**, utilizing maximum `~5-16% CPU` overhead across Windows and Linux system schedules.
+⚡ **Performance**: Highly optimized memory usage and cache locality. Runs on **multiple** cores to increase speed and general FPS of the program.
 
 ---
 
@@ -35,11 +35,9 @@ The rendering pipeline processes vectors mathematically in a strict linear seque
 >
 > `◀ / ▶` — Rotate scene around the Y-axis (Yaw).
 >
-> `J / L` — Orbital move of the light source around the object.
+> `H` - Toggle **UI** help menu.
 >
-> `I / K` — Change light source vertical altitude angle.
->
-> `U / O` — Increase / Decrease light power intensity.
+> `UI Panel` - Makes life much easier, trust me. No more hard-coding objects.
 >
 > `+ / -` — Zoom camera closer or further away from the object center.
 
@@ -86,11 +84,36 @@ cmake --build build
   ParseOBJ(name, filepath, scale, color); // scale here means how big the object will be, if it appears too
                                           // small or too big. a hack? perhaps.
   ```
+
 > Finally:
+
   ```cpp
   SceneObject::(...).setPosition({x, y, z}); // to change positions in space if you wish to move them around
   // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ and this big thingy goes into scene.push_back()
   ```
+
+> Possible cool stuff.
+
+```cpp
+
+  // fps tweaks
+  mfb_set_target_fps(...); // simply changes fps lol
+  const int WIDTH = 1280, HEIGHT = 960; // literally just change the resolution for fps boost
+
+  // lighting
+  const float ambient = 0.3f; // base brightness in shadows (0.0 = pitch black shadows)
+  const float shiny = 128.0f; // highlight sharpness (lower = matte plastic, higher = glossy metal)
+
+  // quality vs speed
+  const int SHADOW_MAP_SIZE = 1024; // the higher, the cooler the shadows are
+
+  // some colors
+  int dot_wireframe_color = 0x000000; // edge and gridline colors. why would you want to change that?
+  int floor_shadow_color = 0x505050; // projected ground shadows
+
+  // Also try OpenMP stuff!
+
+```
 
 ---
 
@@ -100,9 +123,11 @@ cmake --build build
 
 ✅ Expanding geometry formats to read and parse external `.obj` files natively.
 
-❓ Implementing an optimized multi-threaded rasterizer split via openMP threads.
+✅ Implementing an optimized multi-threaded rasterizer split via openMP threads.
 
-❓ Implement a UI to add/scale/move objects.
+✅ Implement a UI to add/scale/move objects.
+
+#### The roadmap has been completed! 🎆
 
 ---
 
@@ -112,21 +137,17 @@ This project is licensed under the **GNU GPLv3** — free to fork, hack, break, 
 
 > *Note from the author:* Suffer my genius code! Designed to be deeply analyzed by anyone wishing to build their own custom shapes or fall down the rabbit hole of 3D computer graphics algorithms. 📐✨
 
-### ⚡ Performance
-
-Still one core only!
+### ⚡ Video Demo
 
 Arch Linux (i5-12450H)
 
 <img width="960" height="540" alt="linux_output" src="https://github.com/user-attachments/assets/fadb4f02-bdb6-40c3-b0ce-30c2371c2698" />
 
-On normal objects peaks at ~40-50%, on custom objects may be bigger. Distancing using minus key lessens that strain.
-
 Windows 11 (Ryzen 5 5000U)
 
-GIF HERE.
+GIF Here.
 
-Stats here.
+#### Addendum on why no performance tests: the tests vary due to amount of objects on the screen, zooming in, rotating and custom .obj files. Though, it does look pretty, yes?
 
 <details>
 <summary> 👴 Old performance (for those who stayed)</summary>
