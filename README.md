@@ -113,7 +113,7 @@ Still one core only!
 
 Arch Linux (i5-12450H)
 
-GIF HERE.
+<img width="960" height="540" alt="linux_output" src="https://github.com/user-attachments/assets/fadb4f02-bdb6-40c3-b0ce-30c2371c2698" />
 
 On normal objects peaks at ~40-50%, on custom objects may be bigger. Distancing using minus key lessens that strain.
 
