@@ -6,6 +6,7 @@
 #include <iostream>
 #include <locale>
 #include <memory>
+#include <omp.h>
 #include <sstream>
 #include <vector>
 
@@ -772,6 +773,7 @@ void rasterize_shadow_triangle(const Vector3D *a, const Vector3D *b,
   if (minX > maxX || minY > maxY)
     return;
 
+#pragma omp parallel for if (maxY - minY > 32)
   for (int y = minY; y <= maxY; y++) {
     for (int x = minX; x <= maxX; x++) {
 
@@ -931,6 +933,7 @@ void fill_triangle(const Vector3D *d1, const Vector3D *d2, const Vector3D *d3,
 
   const Color baseColor = Color::FromHex(color);
 
+#pragma omp parallel for if (max_y - min_y > 32)
   for (int y = min_y; y <= max_y; y++) {
     int x_start = left_x[y];
     int x_end = right_x[y];
@@ -1122,6 +1125,15 @@ int main() {
   // ||                             nsulti ||
   //  ======================================
 
+  // scene.push_back(
+  //     SceneObject::ParseOBJ("epic",
+  //                           "/home/nsulti/Downloads/pusheen_holding_cookie/"
+  //                           "pusheen_holding_cookie.obj",
+  //                           5.0f, shadow_color));
+
+  scene.push_back(SceneObject::CreateCube("cube", 5, shadow_color)
+                      .setPosition({0.0f, 0.0f, 0.0f}));
+
   std::vector<Vector3D> screen_verts;
   std::vector<Vector3D> world_verts;
   std::vector<Vector3D> shadow_screen_verts;
@@ -1189,6 +1201,7 @@ int main() {
       screen_verts.resize(vertCount);
       shadow_screen_verts.resize(vertCount);
 
+#pragma omp parallel for if (vertCount > 256)
       for (size_t i = 0; i < vertCount; i++) {
         world_verts[i] = model * mesh.vertices[i];
         screen_verts[i] = viewProjection * world_verts[i];
@@ -1219,6 +1232,7 @@ int main() {
         }
       }
 
+#pragma omp parallel for if (vertCount < 256)
       for (size_t i = 0; i < vertCount; i++) {
         if (obj.getIsLight()) {
           screen_verts[i].light = 1.0f;
