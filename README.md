@@ -141,7 +141,7 @@ This project is licensed under the **GNU GPLv3** — free to fork, hack, break, 
 
 Arch Linux (i5-12450H)
 
-<img width="960" height="540" alt="linux_output" src="https://github.com/user-attachments/assets/fadb4f02-bdb6-40c3-b0ce-30c2371c2698" />
+![Uploading linux_output.gif…]()
 
 Windows 11 (Ryzen 5 5000U)
 
