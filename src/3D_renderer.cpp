@@ -342,7 +342,6 @@ public:
       const int stacks = 16;
       const int sectors = 32;
 
-      // Generate sphere vertices.
       for (int i = 0; i <= stacks; i++) {
         float phi = pi * i / stacks;
 
@@ -355,26 +354,22 @@ public:
         }
       }
 
-      // Generate triangles.
       for (int i = 0; i < stacks; i++) {
         for (int j = 0; j < sectors; j++) {
 
           int v1 = i * (sectors + 1) + j;
           int v2 = v1 + sectors + 1;
 
-          // Skip degenerate triangles at the top pole.
           if (i != 0) {
             unitSphere->faces.push_back({v1, v1 + 1, v2});
           }
 
-          // Skip degenerate triangles at the bottom pole.
           if (i != stacks - 1) {
             unitSphere->faces.push_back({v1 + 1, v2 + 1, v2});
           }
         }
       }
 
-      // Calculate normals.
       unitSphere->computeNormals();
     }
     return SceneObject(name, unitSphere, {radius, radius, radius}, color);
@@ -1063,7 +1058,6 @@ Vector3D projectShadowPoint(const Vector3D &V, const Vector3D &L) {
 
   float denom = L.y - V.y;
 
-  // No valid forward projection onto the floor.
   if (!std::isfinite(denom) || denom <= 1e-3f) {
     return {V.x, FLOOR_Y, V.z};
   }
@@ -1074,10 +1068,8 @@ Vector3D projectShadowPoint(const Vector3D &V, const Vector3D &L) {
     return {V.x, FLOOR_Y, V.z};
   }
 
-  // Calculate the actual floor intersection.
   Vector3D result{L.x + t * (V.x - L.x), FLOOR_Y, L.z + t * (V.z - L.z)};
 
-  // Limit the horizontal shadow displacement.
   float dx = result.x - V.x;
   float dz = result.z - V.z;
 
@@ -1115,14 +1107,21 @@ int main() {
   auto floor_grid = createGrid(12, 1.0f);
   std::vector<SceneObject> scene;
 
-  scene.push_back(
-      SceneObject::CreateSphere("Sun", 0.35f, bulb_color).setLight(true));
-  scene.push_back(
-      SceneObject::ParseOBJ("epic",
-                            "/home/nsulti/Downloads/pusheen_holding_cookie/"
-                            "pusheen_holding_cookie.obj",
-                            5.0f, shadow_color)
-          .setPosition({0.0f, 0.0f, 0.0f}));
+  scene.push_back(SceneObject::CreateSphere("Sun", 0.35f, bulb_color)
+                      .setLight(true)); // preffered to not edit;  a single sun.
+  // or do as you wish lmao
+
+  //  =====================================
+  // ||                                    ||
+  // || here lie your objects              ||
+  // || examples are in README.md          ||
+  // || or just check SceneObject methods  ||
+  // || thats a "you" problem from now     ||
+  // || do as you desire :))               ||
+  // ||                     --truly yours, ||
+  // ||                             nsulti ||
+  //  ======================================
+
   std::vector<Vector3D> screen_verts;
   std::vector<Vector3D> world_verts;
   std::vector<Vector3D> shadow_screen_verts;

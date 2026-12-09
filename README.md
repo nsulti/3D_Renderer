@@ -52,7 +52,7 @@ Ensure you have `CMake` and a modern C++ compiler (`GCC`/`Clang`/`MinGW`) instal
 #### Linux
 
 ```bash
-rm -rf build
+rm -rf build # if present
 cmake -S . -B build
 cmake --build build
 ./3D_renderer
@@ -61,7 +61,7 @@ cmake --build build
 #### Windows (PowerShell / MinGW)
 
 ```powershell
-Remove-Item -Recurse -Force build
+Remove-Item -Recurse -Force build #if present
 cmake -G "MinGW Makefiles" -B build
 cmake --build build
 .\3D_renderer.exe
