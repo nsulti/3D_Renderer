@@ -17,9 +17,20 @@ target_include_directories(imgui PUBLIC
     dependencies/imgui
 )
 
+find_package(OpenMP)
+
+if(OpenMP_CXX_Found)
+  target_link_libraries(3D_renderer PRIVATE OpenMP::OpenMP_CXX)
+endif()
 add_subdirectory(dependencies/minifb)
 
-add_executable(3D_renderer src/3D_renderer.cpp)
+add_executable(
+    3D_renderer
+    src/3D_renderer.cpp
+    dependencies/tinyfiledialogs.c
+)
+
+target_include_directories(3D_renderer PRIVATE dependencies)
 
 target_compile_options(3D_renderer PRIVATE -O3 -march=native --fast-math -Wno-deprecated-declarations)
 
@@ -28,6 +39,11 @@ target_link_libraries(3D_renderer PRIVATE
     minifb
     imgui
 )
+
+if (WIN32)
+  target_link_libraries(3D_renderer PRIVATE comdlg32 ole32)
+endif()
+
 add_custom_command(TARGET 3D_renderer POST_BUILD
   COMMAND $(CMAKE_COMMAND) -E copy $<TARGET_FILE:3D_renderer> $(CMAKE_SOURCE_DIR)
 )

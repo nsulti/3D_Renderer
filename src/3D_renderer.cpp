@@ -1,11 +1,18 @@
+#define STBIW_WINDOWS_UTF8
+#define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "imgui.h"
+#include "stb_image_write.h"
+#include "tinyfiledialogs.h"
 #include <MiniFB.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <ctime>
+#include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
-#include <locale>
 #include <memory>
 #include <omp.h>
 #include <sstream>
@@ -15,7 +22,7 @@
 const int WIDTH = 1280;
 const int HEIGHT = 960;
 const float pi = 3.1415926535f;
-const int FOV_degrees = 90;
+float FOV_degrees = 90.0f;
 
 const float ambient = 0.3f;
 const float shiny = 128.0f;
@@ -156,6 +163,21 @@ struct Matrix_4x4 {
                    m[8] * v.x + m[9] * v.y + m[10] * v.z + m[11],
                    m[12] * v.x + m[13] * v.y + m[14] * v.z + m[15]};
   }
+
+  static Matrix_4x4 RotationX(float a) {
+    float c = std::cos(a), s = std::sin(a);
+    return Matrix_4x4{1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0, 0, 0, 0, 1};
+  }
+
+  static Matrix_4x4 RotationY(float a) {
+    float c = std::cos(a), s = std::sin(a);
+    return Matrix_4x4{c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1};
+  }
+
+  static Matrix_4x4 RotationZ(float a) {
+    float c = std::cos(a), s = std::sin(a);
+    return Matrix_4x4{c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+  }
 };
 
 // злоебучий структ для хекса (сделано для смены освещения на грани)
@@ -278,7 +300,8 @@ private:
   std::shared_ptr<Mesh> mesh;
   int color;
   bool isLight = false;
-  bool isBox = false; // a hack? sure
+  bool isBox = false;         // a hack? sure
+  Vector3D rotation{0, 0, 0}; // X, Y, Z. pitch/yaw/roll
 
 public:
   SceneObject(std::string objectName, std::shared_ptr<Mesh> objectMesh,
@@ -287,10 +310,15 @@ public:
         mesh(std::move(objectMesh)), color(objectColor) {}
 
   Matrix_4x4 getModelMatrix() const {
-    return Matrix_4x4{
-        scale.x, 0.0f, 0.0f,    position.x, 0.0f, scale.y, 0.0f, position.y,
-        0.0f,    0.0f, scale.z, position.z, 0.0f, 0.0f,    0.0f, 1.0f,
-    };
+    Matrix_4x4 T = {1, 0, 0, position.x, 0, 1, 0, position.y,
+                    0, 0, 1, position.z, 0, 0, 0, 1};
+    Matrix_4x4 R = Matrix_4x4::RotationY(rotation.y) *
+                   Matrix_4x4::RotationX(rotation.x) *
+                   Matrix_4x4::RotationZ(rotation.z);
+    Matrix_4x4 S = {scale.x, 0, 0,       0, 0, scale.y, 0, 0,
+                    0,       0, scale.z, 0, 0, 0,       0, 1};
+
+    return T * R * S;
   }
 
   SceneObject &setPosition(Vector3D pos) {
@@ -315,6 +343,12 @@ public:
     color = newColor;
     return *this;
   }
+
+  SceneObject &setName(std::string newName) {
+    name = newName;
+    return *this;
+  }
+
   const std::string &getName() const { return name; }
   Vector3D &getPositionRef() { return position; }
   const Mesh &getMesh() const { return *mesh; }
@@ -322,6 +356,7 @@ public:
   Vector3D getPosition() const { return position; }
   Vector3D &getScaleRef() { return scale; }
   bool getIsBox() { return isBox; }
+  Vector3D &getRotationRef() { return rotation; }
 
   static SceneObject CreateBox(const std::string &name, float w, float h,
                                float d, int color = 0x00AEFF) {
@@ -395,12 +430,81 @@ public:
     }
     return SceneObject(name, unitSphere, {radius, radius, radius}, color);
   }
+
+  static SceneObject CreatePyramid(const std::string &name, float baseSize,
+                                   float height, int color = 0xF7B731) {
+    static std::shared_ptr<Mesh> unitPyramid = nullptr;
+
+    if (!unitPyramid) {
+      unitPyramid = std::make_shared<Mesh>();
+
+      unitPyramid->vertices = {{-0.5f, 0.0f, 0.5f},
+                               {0.5f, 0.0f, 0.5f},
+                               {0.5f, 0.0f, -0.5f},
+                               {-0.5f, 0.0f, -0.5f},
+                               {0.0f, 1.0f, 0.0f}};
+
+      unitPyramid->faces = {{0, 1, 4}, {1, 2, 4}, {2, 3, 4},
+                            {3, 0, 4}, {3, 2, 1}, {3, 1, 0}};
+
+      unitPyramid->computeNormals();
+      unitPyramid->computeEdges();
+    }
+
+    SceneObject obj(name, unitPyramid, {baseSize, height, baseSize}, color);
+    obj.isBox = true;
+    return obj;
+  }
+
+  static SceneObject CreateCylinder(const std::string &name, float radius,
+                                    float height, int color = 0xA55EEA) {
+    static std::shared_ptr<Mesh> unitCylinder = nullptr;
+    if (!unitCylinder) {
+      unitCylinder = std::make_shared<Mesh>();
+      const int sectors = 32;
+
+      for (int ring = 0; ring < 2; ring++) {
+        float y = (float)ring;
+        for (int j = 0; j < sectors; j++) {
+          float theta = 2.0f * pi * j / sectors;
+          unitCylinder->vertices.push_back(
+              {0.5f * std::cos(theta), y, 0.5f * std::sin(theta)});
+        }
+      }
+
+      int bottomCenterIdx = (int)unitCylinder->vertices.size();
+      unitCylinder->vertices.push_back({0.0f, 0.0f, 0.0f});
+      int topCenterIdx = (int)unitCylinder->vertices.size();
+      unitCylinder->vertices.push_back({0.0f, 1.0f, 0.0f});
+
+      for (int j = 0; j < sectors; j++) {
+        int next = (j + 1) % sectors;
+        int b0 = j, b1 = next;
+        int t0 = sectors + j, t1 = sectors + next;
+
+        unitCylinder->faces.push_back({b0, t0, t1});
+        unitCylinder->faces.push_back({b0, t1, b1});
+
+        unitCylinder->faces.push_back({topCenterIdx, t1, t0});
+        unitCylinder->faces.push_back({bottomCenterIdx, b0, b1});
+      }
+
+      unitCylinder->computeNormals();
+      unitCylinder->computeEdges();
+    }
+
+    SceneObject obj(name, unitCylinder, {radius * 2.0f, height, radius * 2.0f},
+                    color);
+    obj.isBox = true;
+    return obj;
+  }
+
   static SceneObject ParseOBJ(const std::string &name,
                               const std::string &filepath, float scale = 1.0f,
                               int color = 0xFFFFFF) {
 
     auto mesh = std::make_shared<Mesh>();
-    std::ifstream file(filepath);
+    std::ifstream file(std::filesystem::u8path(filepath));
     if (!file.is_open()) {
       std::cerr << "Failed to open OBJ: " << filepath << ".\n";
       return SceneObject(name, mesh, {scale, scale, scale}, color);
@@ -481,6 +585,18 @@ public:
     mesh->computeEdges();
     return SceneObject(name, mesh, {scale, scale, scale}, color);
   }
+
+  bool hasVertexBelowFloor(float floorY = 0.0f) const {
+    Matrix_4x4 model = getModelMatrix();
+    for (const auto &v : mesh->vertices) {
+      float worldY =
+          model.m[4] * v.x + model.m[5] * v.y + model.m[6] * v.z + model.m[7];
+      if (worldY < floorY - 1e-4f) {
+        return true;
+      }
+    }
+    return false;
+  }
 };
 
 class Camera {
@@ -517,7 +633,8 @@ public:
   }
 
   Matrix_4x4 getProjMatrix() const {
-    float halfFOVtan = std::tan(FOV / 2.0f);
+    float fovRad = FOV_degrees * pi / 180.0f;
+    float halfFOVtan = std::tan(fovRad / 2.0f);
     return Matrix_4x4{1.0f / (aspect_ratio * halfFOVtan),
                       0.0f,
                       0.0f,
@@ -566,15 +683,58 @@ struct SceneContext {
   int activeSliderId = 0;
 
   bool showUI = true;
+  bool showGrid = true;
+  bool showOutlines = true;
 
   static void onMouseMove(struct mfb_window *window, int x, int y) {
     ImGui::GetIO().AddMousePosEvent((float)x, (float)y);
+
+    SceneContext *ctx = static_cast<SceneContext *>(mfb_get_user_data(window));
+    if (!ctx)
+      return;
+    int dx = x - ctx->mouseX;
+    int dy = y - ctx->mouseY;
+
+    ctx->mouseX = x;
+    ctx->mouseY = y;
+
+    if (ctx->mouseDown && !ImGui::GetIO().WantCaptureMouse) {
+      const float sensitivity = 0.005f;
+      ctx->camera.yaw -= dx * sensitivity;
+      ctx->camera.pitch =
+          std::clamp(ctx->camera.pitch + dy * sensitivity, 0.05f, 1.5f);
+    }
   }
 
   static void onMouseButton(struct mfb_window *window, mfb_mouse_button button,
                             mfb_key_mod mod, bool isPressed) {
     int btn = (button == MOUSE_BTN_1) ? 0 : (button == MOUSE_BTN_2) ? 1 : 2;
     ImGui::GetIO().AddMouseButtonEvent(btn, isPressed);
+
+    SceneContext *ctx = static_cast<SceneContext *>(mfb_get_user_data(window));
+    if (!ctx)
+      return;
+    if (button == MOUSE_BTN_1) {
+      if (isPressed && !ImGui::GetIO().WantCaptureMouse) {
+        ctx->mouseDown = true;
+      } else if (!isPressed) {
+        ctx->mouseDown = false;
+      }
+    }
+  }
+
+  static void onMouseScroll(struct mfb_window *window, mfb_key_mod mod,
+                            float deltaX, float deltaY) {
+    ImGui::GetIO().AddMouseWheelEvent(deltaX, deltaY);
+
+    SceneContext *ctx = static_cast<SceneContext *>(mfb_get_user_data(window));
+
+    if (!ctx || ImGui::GetIO().WantCaptureMouse)
+      return;
+
+    const float zoomSpeed = 0.75f;
+    ctx->camera.distance =
+        std::clamp(ctx->camera.distance - deltaY * zoomSpeed, 2.0f, 50.0f);
   }
 
   static void readkeys(struct mfb_window *window, mfb_key key, mfb_key_mod mod,
@@ -1172,6 +1332,7 @@ void renderImGuiToBuffer(ImDrawData *draw_data, std::vector<int> &buffer,
         unpack(v1.col, r1, g1, b1, a1);
         unpack(v2.col, r2, g2, b2, a2);
 
+#pragma omp parallel for if (max_y - min_y > 16)
         for (int y = min_y; y <= max_y; y++) {
           for (int x = min_x; x <= max_x; x++) {
             float px = x + 0.5f;
@@ -1228,6 +1389,37 @@ void renderImGuiToBuffer(ImDrawData *draw_data, std::vector<int> &buffer,
   }
 }
 
+// genuinely why
+std::string getTimestampFilename() {
+  auto now = std::chrono::system_clock::now();
+  std::time_t now_c = std::chrono::system_clock::to_time_t(now);
+  std::tm tm_buf{};
+
+#ifdef _WIN32
+  localtime_s(&tm_buf, &now_c);
+#else
+  localtime_r(&now_c, &tm_buf);
+#endif
+  std::ostringstream oss;
+  oss << "render_" << std::put_time(&tm_buf, "%Y%m%d_%H%M%S") << ".png";
+  return oss.str();
+}
+
+// well that was easy
+bool saveScreenshot(const std::string &filename, const std::vector<int> &buffer,
+                    int width, int height) {
+  std::vector<uint8_t> rgb(width * height *
+                           3); // basically it exepcts [R, G, B] per one pixel
+  for (int i = 0; i < width * height; i++) {
+    Color c = Color::FromHex(buffer[i]);
+    rgb[i * 3] = static_cast<uint8_t>(c.r);
+    rgb[i * 3 + 1] = static_cast<uint8_t>(c.g);
+    rgb[i * 3 + 2] = static_cast<uint8_t>(c.b);
+  }
+  return stbi_write_png(filename.c_str(), width, height, 3, rgb.data(),
+                        width * 3) != 0;
+}
+
 int main() {
   setlocale(LC_ALL, "");
 
@@ -1279,6 +1471,7 @@ int main() {
   mfb_set_target_fps(24);
   mfb_set_keyboard_callback(window, SceneContext::readkeys);
   mfb_set_mouse_move_callback(window, SceneContext::onMouseMove);
+  mfb_set_mouse_scroll_callback(window, SceneContext::onMouseScroll);
   mfb_set_mouse_button_callback(window, SceneContext::onMouseButton);
   mfb_set_char_input_callback(window, SceneContext::onCharInput);
 
@@ -1309,6 +1502,8 @@ int main() {
   while (true) {
     // still imgui
     io.DeltaTime = 1.0f / 24.0f;
+    bool Screenshot = false;
+
     if (ctx.showUI) {
       ImGui::NewFrame();
       ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_FirstUseEver);
@@ -1318,11 +1513,18 @@ int main() {
       ImGui::Text("FPS: %.1f", io.Framerate);
       ImGui::SameLine();
       ImGui::Text("Press H to hide this menu.");
+      if (ImGui::Button("Screenshot", ImVec2(-1.0f, 0))) {
+        Screenshot = true;
+      }
       ImGui::SliderFloat("Light Power", &ctx.light.power, 0.2f, 2.5f);
-      if (ImGui::SliderFloat("Sun Pitch", &ctx.light.pitch, 0.35f, 1.5f)) {
+      if (ImGui::SliderAngle("Sun Pitch", &ctx.light.pitch, 20.0f, 90.0f)) {
         ctx.shadowMapDirty = true;
       }
-      if (ImGui::SliderFloat("Sun Yaw", &ctx.light.yaw, -pi, pi)) {
+      if (ImGui::SliderAngle("Sun Yaw", &ctx.light.yaw, -180.0f, 180.0f)) {
+        ctx.shadowMapDirty = true;
+      }
+      if (ImGui::SliderFloat("Focal length (FOV)", &FOV_degrees, 25.0f, 120.0f,
+                             "%.0f deg")) {
         ctx.shadowMapDirty = true;
       }
       float bgRgb[3];
@@ -1331,13 +1533,17 @@ int main() {
         background_color = Color::FromFloat3(bgRgb).ToHex();
       }
       ImGui::Separator();
+      ImGui::Checkbox("Show Grid", &ctx.showGrid);
+      ImGui::SameLine();
+      ImGui::Checkbox("Show Outlines", &ctx.showOutlines);
       static int spawnCounter = 1;
       static int selectedObj = 1;
 
-      float btnWidth = (ImGui::GetContentRegionAvail().x -
-                        ImGui::GetStyle().ItemSpacing.x * 2) /
-                       3.0f;
-      if (ImGui::Button("+ Box", ImVec2(btnWidth, 0))) {
+      float halfBtnWidth =
+          (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) *
+          0.5f;
+
+      if (ImGui::Button("+ Box", ImVec2(halfBtnWidth, 0))) {
         std::string name = "Box #" + std::to_string(spawnCounter++);
         scene.push_back(SceneObject::CreateBox(name, 3.0f, 1.5f, 2.0f, 0x4ECDC4)
                             .setPosition({0.0f, 0.0f, 0.0f}));
@@ -1345,39 +1551,55 @@ int main() {
         ctx.shadowMapDirty = true;
       }
       ImGui::SameLine();
-      if (ImGui::Button("+ Cube", ImVec2(btnWidth, 0))) {
+      if (ImGui::Button("+ Cube", ImVec2(halfBtnWidth, 0))) {
         std::string name = "Cube #" + std::to_string(spawnCounter++);
         scene.push_back(SceneObject::CreateCube(name, 2.0f, 0x00AEFF)
                             .setPosition({0.0f, 0.0f, 0.0f}));
         selectedObj = (int)scene.size() - 1;
         ctx.shadowMapDirty = true;
       }
-      ImGui::SameLine();
-      if (ImGui::Button("+ Sphere", ImVec2(btnWidth, 0))) {
+
+      if (ImGui::Button("+ Sphere", ImVec2(halfBtnWidth, 0))) {
         std::string name = "Sphere #" + std::to_string(spawnCounter++);
         scene.push_back(SceneObject::CreateSphere(name, 1.5f, 0xFF6B6B)
                             .setPosition({0.0f, 1.5f, 0.0f}));
         selectedObj = (int)scene.size() - 1;
         ctx.shadowMapDirty = true;
       }
-
-      ImGui::Spacing();
-
-      float loadBtnWidth = 80.0f;
-      static char objPath[256] = "model.obj";
-      ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - loadBtnWidth -
-                              ImGui::GetStyle().ItemSpacing.x);
-      ImGui::InputTextWithHint("##objpath", "/path/to/model.obj", objPath,
-                               sizeof(objPath));
       ImGui::SameLine();
-      if (ImGui::Button("+ Load OBJ", ImVec2(loadBtnWidth, 0))) {
-        std::string name = "OBJ #" + std::to_string(spawnCounter++);
-        SceneObject loaded =
-            SceneObject::ParseOBJ(name, objPath, 1.0f, shadow_color);
-        if (!loaded.getMesh().vertices.empty()) {
-          scene.push_back(std::move(loaded));
-          selectedObj = (int)scene.size() - 1;
-          ctx.shadowMapDirty = true;
+      if (ImGui::Button("+ Cylinder", ImVec2(halfBtnWidth, 0))) {
+        std::string name = "Cylinder #" + std::to_string(spawnCounter++);
+        scene.push_back(SceneObject::CreateCylinder(name, 1.0f, 2.0f, 0xA55EEA)
+                            .setPosition({0.0f, 0.0f, 0.0f}));
+        selectedObj = (int)scene.size() - 1;
+        ctx.shadowMapDirty = true;
+      }
+
+      if (ImGui::Button("+ Pyramid", ImVec2(halfBtnWidth, 0))) {
+        std::string name = "Pyramid #" + std::to_string(spawnCounter++);
+        scene.push_back(SceneObject::CreatePyramid(name, 2.0f, 2.0f, 0xF7B731)
+                            .setPosition({0.0f, 0.0f, 0.0f}));
+        selectedObj = (int)scene.size() - 1;
+        ctx.shadowMapDirty = true;
+      }
+      ImGui::SameLine();
+      if (ImGui::Button("+ OBJ", ImVec2(halfBtnWidth, 0))) {
+        const char *filterPatterns[1] = {"*.obj"};
+        const char *selectedPath =
+            tinyfd_openFileDialog("Select an OBJ model", "", 1, filterPatterns,
+                                  "Wavefront OBJ (*.obj)", 0);
+        if (selectedPath != nullptr) {
+          std::string filename =
+              std::filesystem::u8path(selectedPath).stem().u8string();
+          std::string name = filename + " #" + std::to_string(spawnCounter++);
+
+          SceneObject loaded =
+              SceneObject::ParseOBJ(name, selectedPath, 1.0f, shadow_color);
+          if (!loaded.getMesh().vertices.empty()) {
+            scene.push_back(std::move(loaded));
+            selectedObj = (int)scene.size() - 1;
+            ctx.shadowMapDirty = true;
+          }
         }
       }
 
@@ -1396,6 +1618,7 @@ int main() {
         if (!obj.getIsLight()) {
           Vector3D &pos = obj.getPositionRef();
           Vector3D &scl = obj.getScaleRef();
+          Vector3D &rot = obj.getRotationRef();
 
           bool moved = false;
           bool changed = false;
@@ -1403,6 +1626,23 @@ int main() {
           moved |= ImGui::SliderFloat("X", &pos.x, -10.0f, 10.0f);
           moved |= ImGui::SliderFloat("Y", &pos.y, 0.0f, 10.0f);
           moved |= ImGui::SliderFloat("Z", &pos.z, -10.0f, 10.0f);
+
+          Vector3D prevRot = rot;
+
+          bool rotChanged = false;
+
+          rotChanged |= ImGui::SliderAngle("Rot X", &rot.x, -180.0f, 180.0f);
+          rotChanged |= ImGui::SliderAngle("Rot Y", &rot.y, -180.0f, 180.0f);
+          rotChanged |= ImGui::SliderAngle("Rot Z", &rot.z, -180.0f, 180.0f);
+
+          if (rotChanged) {
+            if (obj.hasVertexBelowFloor(0.0f)) {
+              rot = prevRot;
+            } else {
+              changed = true;
+            }
+          }
+
           if (obj.getIsBox()) {
             changed |= ImGui::SliderFloat("Width (X)", &scl.x, 0.2f, 10.0f);
             changed |= ImGui::SliderFloat("Height (Y)", &scl.y, 0.2f, 10.0f);
@@ -1430,8 +1670,11 @@ int main() {
                                 ImVec4(0.88f, 0.24f, 0.24f, 1.0f));
           ImGui::PushStyleColor(ImGuiCol_ButtonActive,
                                 ImVec4(0.60f, 0.12f, 0.12f, 1.0f));
+          float halfBtnWidth = (ImGui::GetContentRegionAvail().x -
+                                ImGui::GetStyle().ItemSpacing.x) *
+                               0.5f;
 
-          if (ImGui::Button("Delete", ImVec2(-1.0f, 0.0f))) {
+          if (ImGui::Button("Delete", ImVec2(halfBtnWidth, 0.0f))) {
             scene.erase(scene.begin() + selectedObj);
             if (selectedObj >= (int)scene.size()) {
               selectedObj = (int)scene.size() - 1;
@@ -1439,8 +1682,28 @@ int main() {
             ctx.shadowMapDirty = true;
           }
           ImGui::PopStyleColor(3);
+          ImGui::PushStyleColor(ImGuiCol_Button,
+                                ImVec4(0.18f, 0.48f, 0.75f, 1.0f));
+          ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+                                ImVec4(0.24f, 0.58f, 0.88f, 1.0f));
+          ImGui::PushStyleColor(ImGuiCol_ButtonActive,
+                                ImVec4(0.12f, 0.38f, 0.60f, 1.0f));
+          ImGui::SameLine();
+          if (ImGui::Button("Duplicate", ImVec2(halfBtnWidth, 0.0f))) {
+            SceneObject copy = scene[selectedObj];
+
+            std::string new_name =
+                copy.getName() + "_copy #" + std::to_string(scene.size());
+
+            copy.setName(new_name);
+            Vector3D curr_pos = copy.getPosition();
+            copy.setPosition({curr_pos.x + 1.0f, curr_pos.y, curr_pos.z});
+            scene.push_back(copy);
+            ctx.shadowMapDirty = true;
+          }
+          ImGui::PopStyleColor(3);
         } else {
-          ImGui::TextDisabled("(Sun cannot be deleted)");
+          ImGui::TextDisabled("(Sun cannot be deleted or duplicated.)");
         }
       }
 
@@ -1494,11 +1757,12 @@ int main() {
       }
       ctx.shadowMapDirty = false;
     }
-    for (const auto &line : floor_grid) { // пол
-      draw_line_3d(line.start, line.end, viewProjection, pixel_buffer, z_buffer,
-                   dot_wireframe_color, true);
+    if (ctx.showGrid) {
+      for (const auto &line : floor_grid) { // пол
+        draw_line_3d(line.start, line.end, viewProjection, pixel_buffer,
+                     z_buffer, dot_wireframe_color, true);
+      }
     }
-
     for (const auto &obj : scene) { // обрабатываем каждый объект
       const Mesh &mesh = obj.getMesh();
       Matrix_4x4 model = obj.getModelMatrix();
@@ -1609,13 +1873,19 @@ int main() {
                       &screen_verts[tri.v3], pixel_buffer, z_buffer, objColor,
                       !obj.getIsLight(), faceShadowBias);
       }
-      for (const auto &edge : mesh.edges) {
-        draw_line_3d(world_verts[edge.v1], world_verts[edge.v2], viewProjection,
-                     pixel_buffer, z_buffer, dot_wireframe_color, true);
+      if (ctx.showOutlines) {
+        for (const auto &edge : mesh.edges) {
+          draw_line_3d(world_verts[edge.v1], world_verts[edge.v2],
+                       viewProjection, pixel_buffer, z_buffer,
+                       dot_wireframe_color, true);
+        }
       }
     }
 
     // back to imgui
+    if (Screenshot) {
+      saveScreenshot(getTimestampFilename(), pixel_buffer, WIDTH, HEIGHT);
+    }
     if (ctx.showUI) {
       ImGui::Render();
       renderImGuiToBuffer(ImGui::GetDrawData(), pixel_buffer, font_pixels,

@@ -1,8 +1,8 @@
 # 3D Software Render Engine (Pure C++ & OOP / MiniFB)
 
-A high-performance, single-threaded 3D Software Graphics Engine built from scratch in pure C++17, bypassing modern graphics APIs like OpenGL, Vulkan, or DirectX.
+A high-performance, multi-threaded 3D Software Graphics Engine built from scratch in pure C++17, bypassing modern graphics APIs like OpenGL, Vulkan, or DirectX.
 
-The project features dynamic 3D rotations, perspective projection, poly-filling optimization, rasterization techniques, and real-time *Blinn-Phong lighting* (ambient, diffuse, and specular reflections).
+The project features dynamic 3D rotations, perspective projection, scanline rasterization, soft PCF shadow mapping, an integrated Dear ImGui scene editor, and real-time *Blinn-Phong lighting* (ambient, diffuse, and specular reflections).
 
 ---
 
@@ -11,8 +11,9 @@ The project features dynamic 3D rotations, perspective projection, poly-filling 
 1. **Pure Software Rasterization**: Custom implementation of *Bresenham's line algorithm* for wireframes and polygon edge profiling.
 2. **Advanced Blinn-Phong Shading**: Real-time computation of vertex and face normals to calculate realistic specular highlights (`shiny = 128.0f`) and diffuse light attenuation.
 3. **Custom Linear Algebra Pipeline**: Built-in 3D vector maths (`Vector3D` cross products, normalization, dot products) and a 4x4 Matrix operations system (`Matrix_4x4`) for scalable PVM (Projection-View-Model) transformations.
-4. **Dynamic Camera & Light Source**: Interactive viewport control. Move the camera orbitally, manipulate light power (`U`/`O` keys), and watch the dynamic shadow mapping scale across the custom grid horizon.
+4. **Interactive Scene Editor (Dear ImGui)**: Spawn primitives (`Box`, `Cube`, `Sphere`, `Cylinder`, `Pyramid`), load external `.obj` models via native OS file dialogs (`tinyfiledialogs`), adjust transforms/colors/FOV/sun angles, and toggle grid or outlines in real time.
 5. **Lightweight Framebuffer**: Utilizes `MiniFB` only as a fast, cross-platform bridge to display the image.
+6. **Clean PNG Export**: One-click timestamped PNG rendering ('stb_image_write') that captures the pure 3D viewport without UI clutter.
 
 ---
 
@@ -25,27 +26,27 @@ The rendering pipeline processes vectors mathematically in a strict linear seque
 
 🤔 **W-Clipping Mitigation**: Implements an implicit division block checking against zero/identity coordinates (`invW = 1 / w_out`) to guarantee seamless projection matrix calculation.
 
-⚡ **Performance**: Highly optimized memory usage and cache locality. Runs on **multiple** cores to increase speed and general FPS of the program.
+⚡ **Performance**: Highly optimized memory usage and cache locality. Runs on **multiple** cores (thanks, **OpenMP**!) to increase speed and general FPS of the program.
 
 ---
 
 ### ⌨️ Interactive Controls / Управление
 
-> `▲ / ▼` — Rotate scene around the X-axis (Pitch).
+> `HOLD M1 + MOVE MOUSE` — Orbit camera around the scene (Pitch & Yaw).
 >
-> `◀ / ▶` — Rotate scene around the Y-axis (Yaw).
+> `MWHEELUP / MWHEELDOWN` (or `+ / -`) — Zoom camera closer or further away.
 >
-> `H` - Toggle **UI** help menu.
+> `▲ / ▼ / ◀ / ▶` — Fine-tune camera Pitch and Yaw via keyboard.
 >
-> `UI Panel` - Makes life much easier, trust me. No more hard-coding objects.
+> `H` — Toggle **Scene Controls UI** menu (hide it for clean viewing).
 >
-> `+ / -` — Zoom camera closer or further away from the object center.
+> `UI Panel` — Spawn/duplicate/delete objects, load `.obj` files, tweak lighting/FOV, toggle Grid/Outlines, and export clean PNG screenshots.
 
 ---
 
 ### 🚀 Compilation & Launch / Компиляция и запуск
 
-Ensure you have `CMake` and a modern C++ compiler (`GCC`/`Clang`/`MinGW`) installed.
+Ensure you have `CMake` (3.15+), OpenMP support, and a modern C++17 compiler (`GCC`/`Clang`/`MinGW`) installed.
 
 #### Linux
 
@@ -55,6 +56,8 @@ cmake -S . -B build
 cmake --build build
 ./3D_renderer
 ```
+
+*(Note: On Linux, `tinyfiledialogs` uses `zenity` or `kdialog` at runtime for the native `.obj` file picker.)*
 
 #### Windows (PowerShell / MinGW)
 
@@ -69,65 +72,64 @@ cmake --build build
 
 ### 🔧 Playing around
 
-> Generally, SceneObject:: methods are close to each other. To create your own stuff on the scene, do as followed:
-
-  ```cpp
-  scene.push_back(SceneObject::...)
-  ```
-
-> Where ... can be:
-
-  ```cpp
-  CreateBox(name, width, height, length, color); // color anywhere is optional, passed as hex: 0x...
-  CreateCube(name, size, color); // a particular case of box where all edges are equal
-  CreateSphere(name, radius, color);
-  ParseOBJ(name, filepath, scale, color); // scale here means how big the object will be, if it appears too
-                                          // small or too big. a hack? perhaps.
-  ```
-
-> Finally:
-
-  ```cpp
-  SceneObject::(...).setPosition({x, y, z}); // to change positions in space if you wish to move them around
-  // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ and this big thingy goes into scene.push_back()
-  ```
-
-> Possible cool stuff.
+> Generally, `SceneObject::` factory methods are grouped together. To hard-code your own objects into the starting scene, add them in `main()`...But genuinely, why would you do that??
 
 ```cpp
+scene.push_back(SceneObject::...)
+```
 
-  // fps tweaks
-  mfb_set_target_fps(...); // simply changes fps lol
-  const int WIDTH = 1280, HEIGHT = 960; // literally just change the resolution for fps boost
+> Available builders:
 
-  // lighting
-  const float ambient = 0.3f; // base brightness in shadows (0.0 = pitch black shadows)
-  const float shiny = 128.0f; // highlight sharpness (lower = matte plastic, higher = glossy metal)
+```cpp
+CreateBox(name, width, height, length, color); // color is optional, passed as hex: 0x...
+CreateCube(name, size, color);                 // box with equal edges
+CreateSphere(name, radius, color);             // bol
+CreateCylinder(name, radius, height, color);
+CreatePyramid(name, baseSize, height, color);
+ParseOBJ(name, filepath, scale, color);        // auto-centers and grounds the mesh at y = 0
+```
 
-  // quality vs speed
-  const int SHADOW_MAP_SIZE = 1024; // the higher, the cooler the shadows are
+> Chainable modifiers:
 
-  // some colors
-  int dot_wireframe_color = 0x000000; // edge and gridline colors. why would you want to change that?
-  int floor_shadow_color = 0x505050; // projected ground shadows
+```cpp
+SceneObject::CreateCube("My Cube", 2.0f, 0x00AEFF)
+    .setPosition({2.0f, 0.0f, -1.0f})
+    .setSize(1.0f, 1.0f, 1.0f) // alternatively, .setSize(1.0f)
+    .setName("hey, a new name!");
+```
 
-  // Also try OpenMP stuff!
+> Engine constants you can tweak at the top of `src/3D_renderer.cpp`:
 
+```cpp
+// fps & resolution tweaks
+mfb_set_target_fps(24);                // target frame rate cap. poor cpu 
+const int WIDTH = 1280, HEIGHT = 960;  // internal framebuffer resolution. the renderer should scale with changes
+
+// lighting
+const float ambient = 0.3f;            // base brightness in shadows (0.0 = pitch black)
+const float shiny = 128.0f;            // specular highlight sharpness
+
+// quality vs speed
+const int SHADOW_MAP_SIZE = 1024;      // shadow map resolution. oof cpu its gonna hurt
+
+// colors
+int dot_wireframe_color = 0x000000;    // edge outlines and floor grid lines
+int floor_shadow_color = 0x505050;     // projected ground shadows
 ```
 
 ---
 
 ### 🌋 Future Roadmap
 
-✅ Integration of a software **Z-Buffer** (Depth Buffer) to handle complex overlapping geometry or multi-object interactions.
+✅ Integration of a software **Z-Buffer** (Depth Buffer) for complex overlapping geometry.
 
-✅ Expanding geometry formats to read and parse external `.obj` files natively.
+✅ Native `.obj` file parsing with automatic normalization, grounding, and OS file picker.
 
-✅ Implementing an optimized multi-threaded rasterizer split via openMP threads.
+✅ Multi-threaded rasterizer and UI compositing via **OpenMP**.
 
-✅ Implement a UI to add/scale/move objects.
+✅ Full **Dear ImGui** scene editor with live transforms, primitives, and PNG screenshot export.
 
-#### The roadmap has been completed! 🎆
+### The roadmap has been completed! 🎆
 
 ---
 
@@ -135,17 +137,9 @@ cmake --build build
 
 This project is licensed under the **GNU GPLv3** — free to fork, hack, break, and explore.
 
-> *Note from the author:* Suffer my genius code! Designed to be deeply analyzed by anyone wishing to build their own custom shapes or fall down the rabbit hole of 3D computer graphics algorithms. 📐✨
+> *Note from the author:* Designed to be deeply analyzed by anyone wishing to build their own custom shapes or fall down the rabbit hole of 3D computer graphics algorithms. 📐✨
 
-### ⚡ Video Demo
-
-Arch Linux (i5-12450H)
-
-![Uploading linux_output.gif…]()
-
-Windows 11 (Ryzen 5 5000U)
-
-GIF Here.
+### ⚡ UI & Render Screenshots
 
 #### Addendum on why no performance tests: the tests vary due to amount of objects on the screen, zooming in, rotating and custom .obj files. Though, it does look pretty, yes?
 
