@@ -141,6 +141,24 @@ This project is licensed under the **GNU GPLv3** — free to fork, hack, break, 
 
 ### ⚡ UI & Render Screenshots
 
+<img width="1274" height="948" alt="image_37da6771dd49721c" src="https://github.com/user-attachments/assets/6b632f8e-8864-4e54-bb50-79031d08f640" />
+
+##### Empty scene.
+
+<img width="1253" height="950" alt="image_afc705b481964dea" src="https://github.com/user-attachments/assets/d95b8fdd-7446-480a-a803-444add9fe564" />
+
+##### Pusheen, outline, no render screenshot.
+
+<img width="1280" height="960" alt="render_20261211_221913" src="https://github.com/user-attachments/assets/972b8790-ccbc-45b2-b92b-d165bfd2c642" />
+
+##### Pusheen, colored, render screenshot
+
+
+
+
+
+
+
 **A small optimization: for big poly objects turn off outline mode. You won't regret it.**
 
 #### Addendum on why no performance tests: the tests vary due to amount of objects on the screen, zooming in, rotating and custom .obj files. Though, it does look pretty, yes?
