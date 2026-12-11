@@ -1874,10 +1874,12 @@ int main() {
                       !obj.getIsLight(), faceShadowBias);
       }
       if (ctx.showOutlines) {
-        for (const auto &edge : mesh.edges) {
-          draw_line_3d(world_verts[edge.v1], world_verts[edge.v2],
-                       viewProjection, pixel_buffer, z_buffer,
-                       dot_wireframe_color, true);
+        if (!Screenshot) {
+          for (const auto &edge : mesh.edges) {
+            draw_line_3d(world_verts[edge.v1], world_verts[edge.v2],
+                         viewProjection, pixel_buffer, z_buffer,
+                         dot_wireframe_color, true);
+          }
         }
       }
     }
