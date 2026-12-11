@@ -141,6 +141,8 @@ This project is licensed under the **GNU GPLv3** — free to fork, hack, break, 
 
 ### ⚡ UI & Render Screenshots
 
+**A small optimization: for big poly objects turn off outline mode. You won't regret it.**
+
 #### Addendum on why no performance tests: the tests vary due to amount of objects on the screen, zooming in, rotating and custom .obj files. Though, it does look pretty, yes?
 
 <img width="956" height="720" alt="pusheen" src="https://github.com/user-attachments/assets/2c2254e0-5d3a-4369-8c64-ceea7502b1b5" />
